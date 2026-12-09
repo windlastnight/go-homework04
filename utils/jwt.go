@@ -46,4 +46,3 @@ func ParseToken(tokenString string, secret []byte) (*Claims, error) {
 
 	return nil, errors.New("invalid token")
 }
-

@@ -37,5 +37,5 @@ func HandleError(c *gin.Context, err error) {
 
 	logrus.Errorf("Unhandled error: %v", err)
 	// 未知错误，记录日志但不暴露给客户端
-	//Error(c, 500, "Internal server error")
+	Error(c, 500, "Internal server error")
 }

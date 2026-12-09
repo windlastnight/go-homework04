@@ -36,4 +36,3 @@ func ValidationError(c *gin.Context, errors map[string]string) {
 		Error:   errors,
 	})
 }
-

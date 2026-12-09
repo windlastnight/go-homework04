@@ -1,6 +1,13 @@
 package main
 
 import (
+	"context"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
 	"gorm.io/driver/sqlite"
@@ -8,13 +15,10 @@ import (
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
 
+	"homework04/project/app"
 	"homework04/project/config"
-	"homework04/project/handlers"
 	"homework04/project/loggers"
-	"homework04/project/middleware"
 	"homework04/project/models"
-	"homework04/project/services"
-	"homework04/project/utils"
 )
 
 func main() {
@@ -27,6 +31,8 @@ func main() {
 	if err != nil {
 		logrus.Fatalf("Error loading config: %v", err)
 	}
+
+	gin.SetMode(cfg.Server.Mode)
 
 	// 初始化数据库
 	db, err := gorm.Open(sqlite.Open("blog_sqlite.db"), &gorm.Config{
@@ -48,57 +54,33 @@ func main() {
 		logrus.Fatalf("Failed to migrate database: %v", err)
 	}
 
-	// 初始化服务
-	userService := services.NewUserService(db)
-	userHandler := handlers.NewUserHandler(userService, []byte(cfg.JWT.Secret))
+	r := app.NewRouter(db, []byte(cfg.JWT.Secret))
 
-	postService := services.NewPostService(db)
-	commentService := services.NewCommentService(db, postService)
-
-	postHandler := handlers.NewPostHandler(postService, commentService)
-	commentHandler := handlers.NewCommentHandler(commentService)
-
-	// 创建 Gin 引擎
-	r := gin.Default()
-
-	// 全局中间件
-	r.Use(middleware.Logger())
-	r.Use(middleware.CORS())
-
-	// 健康检查
-	r.GET("/health", func(c *gin.Context) {
-		utils.Success(c, gin.H{
-			"status": "ok",
-		})
-	})
-
-	// 公开路由
-	public := r.Group("/api/v1")
-	{
-		public.POST("/users/register", userHandler.Register)
-		public.POST("/users/login", userHandler.Login)
-		public.GET("/posts/list", postHandler.GetPostList)
-		public.GET("/posts/:post_id", postHandler.GetPostDetail)
-		public.GET("/comments/:post_id", commentHandler.GetCommentList)
-	}
-
-	// 需要认证的路由
-	protected := r.Group("/api/v1")
-	protected.Use(middleware.Auth([]byte(cfg.JWT.Secret)))
-	{
-		protected.POST("/posts/create", postHandler.CreatePost)
-		protected.PUT("/posts", postHandler.UpdatePost)
-		protected.DELETE("posts/:post_id", postHandler.DeletePost)
-		protected.POST("/comments/create", commentHandler.CreateComment)
-
-		protected.GET("/users/me", userHandler.GetProfile)
-		protected.PUT("/users/me", userHandler.UpdateProfile)
+	if cfg.JWT.Secret == "" || cfg.JWT.Secret == "your-secret-key-change-in-production" {
+		logrus.Fatal("JWT secret 未配置，拒绝启动")
 	}
 
 	// 启动服务器
 	addr := cfg.Server.Host + ":" + cfg.Server.Port
 	logrus.Printf("Server starting on %s", addr)
-	if err := r.Run(addr); err != nil {
-		logrus.Fatalf("Failed to start server: %v", err)
+	// if err := r.Run(addr); err != nil {
+	// 	logrus.Fatalf("Failed to start server: %v", err)
+	// }
+
+	srv := &http.Server{Addr: addr, Handler: r}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logrus.Fatalf("listen: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logrus.Errorf("forced shutdown: %v", err)
 	}
 }

@@ -30,3 +30,8 @@ type PostResponse struct {
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+type PostListResponse struct {
+	Posts []PostResponse `json:"posts"`
+	Total int64          `json:"total"`
+}
